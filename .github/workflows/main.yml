@@ -1,0 +1,57 @@
+name: Build unsigned IPA (blobswap)
+
+on:
+  workflow_dispatch:   
+  push:
+    branches: [ main ] 
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Select version Xcode
+        run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+
+      - name: Show version toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Archive app
+        run: |
+          xcodebuild \
+            -project blobswap.xcodeproj \
+            -scheme blobswap \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath "$RUNNER_TEMP/blobswap.xcarchive" \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            clean archive
+
+      - name: Package IPA from archive (manual, not via exportArchive)
+        run: |
+          set -euo pipefail
+          APP_PATH=$(find "$RUNNER_TEMP/blobswap.xcarchive/Products/Applications" -name "*.app" -maxdepth 1 | head -n 1)
+          if [ -z "$APP_PATH" ]; then
+            echo "Can't find file .app in archive"
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/Payload"
+          cp -R "$APP_PATH" "$RUNNER_TEMP/Payload/"
+          cd "$RUNNER_TEMP"
+          zip -r "blobswap-unsigned.ipa" Payload
+          echo "Created IPA at: $RUNNER_TEMP/blobswap-unsigned.ipa"
+
+      - name: Upload IPA to Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: blobswap-unsigned-ipa
+          path: ${{ runner.temp }}/blobswap-unsigned.ipa
+          retention-days: 7
